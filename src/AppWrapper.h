@@ -42,15 +42,15 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
         return;
     }
 
-    UniquePersistent<Function> upgradePf;
-    UniquePersistent<Function> openPf;
-    UniquePersistent<Function> messagePf;
-    UniquePersistent<Function> drainPf;
-    UniquePersistent<Function> closePf;
-    UniquePersistent<Function> droppedPf;
-    UniquePersistent<Function> pingPf;
-    UniquePersistent<Function> pongPf;
-    UniquePersistent<Function> subscriptionPf;
+    NoexceptPersistent<Function> upgradePf;
+    NoexceptPersistent<Function> openPf;
+    NoexceptPersistent<Function> messagePf;
+    NoexceptPersistent<Function> drainPf;
+    NoexceptPersistent<Function> closePf;
+    NoexceptPersistent<Function> droppedPf;
+    NoexceptPersistent<Function> pingPf;
+    NoexceptPersistent<Function> pongPf;
+    NoexceptPersistent<Function> subscriptionPf;
 
     /* Get the behavior object */
     if (args.Length() == 2) {
@@ -162,7 +162,7 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
 
         /* Copy entires from userData, only if we have it set (not the case for default constructor) */
         if (!perSocketData->socketPf.IsEmpty()) {
-            /* socketPf points to a stack allocated UniquePersistent, or nullptr, at this point */
+            /* socketPf points to a stack allocated NoexceptPersistent, or nullptr, at this point */
             Local<Object> userData = Local<Object>::New(isolate, perSocketData->socketPf);
 
             /* Merge userData and wsObject; this code is exceedingly horrible */
@@ -459,7 +459,7 @@ void uWS_App_get(F f, const FunctionCallbackInfo<Value> &args) {
     if (checkedCallback.isInvalid(args)) {
         return;
     }
-    UniquePersistent<Function> cb = checkedCallback.getFunction();
+    NoexceptPersistent<Function> cb = checkedCallback.getFunction();
 
     /* This function requires perContextData */
     PerContextData *perContextData = (PerContextData *) Local<External>::Cast(args.Data())->Value();
@@ -551,19 +551,21 @@ void uWS_App_listen(const FunctionCallbackInfo<Value> &args) {
         Local<Function>::Cast(args[args.Length() - 1])->Call(isolate->GetCurrentContext(), isolate->GetCurrentContext()->Global(), 1, argv).IsEmpty();
     };
 
-    /* Host is first, if present */
+    /* Host is first, if present (an empty host still takes that slot) */
     std::string host;
+    int firstNumber = 0;
     if (!args[0]->IsNumber()) {
         NativeString h(isolate, args[0]);
         if (h.isInvalid(args)) {
             return;
         }
         host = h.getString();
+        firstNumber = 1;
     }
 
     /* Port, options are in the middle, if present */
     std::vector<int> numbers;
-    for (int i = std::min<int>(1, host.length()); i < args.Length() - 1; i++) {
+    for (int i = firstNumber; i < args.Length() - 1; i++) {
         numbers.push_back(args[i]->Uint32Value(args.GetIsolate()->GetCurrentContext()).ToChecked());
     }
 
@@ -583,7 +585,7 @@ void uWS_App_filter(const FunctionCallbackInfo<Value> &args) {
     if (checkedCallback.isInvalid(args)) {
         return;
     }
-    UniquePersistent<Function> cb = checkedCallback.getFunction();
+    NoexceptPersistent<Function> cb = checkedCallback.getFunction();
 
     /* This function requires perContextData */
     PerContextData *perContextData = (PerContextData *) Local<External>::Cast(args.Data())->Value();
@@ -647,7 +649,7 @@ void uWS_App_publish(const FunctionCallbackInfo<Value> &args) {
 
     bool ok = app->publish(topic.getString(), message.getString(), args[2]->BooleanValue(isolate) ? uWS::OpCode::BINARY : uWS::OpCode::TEXT, args[3]->BooleanValue(isolate));
 
-    args.GetReturnValue().Set(Boolean::New(isolate, ok));
+    args.GetReturnValue().Set(ok);
 }
 
 template <typename APP>
@@ -666,7 +668,7 @@ void uWS_App_numSubscribers(const FunctionCallbackInfo<Value> &args) {
         return;
     }
 
-    args.GetReturnValue().Set(Integer::New(isolate, app->numSubscribers(topic.getString())));
+    args.GetReturnValue().Set((uint32_t) app->numSubscribers(topic.getString()));
 }
 
 /* This one modified per-thread static strings temporarily */
@@ -816,9 +818,9 @@ void uWS_App_getDescriptor(const FunctionCallbackInfo<Value> &args) {
 
     static_assert(sizeof(double) >= sizeof(app));
 
-    //static thread_local std::unordered_set<UniquePersistent<Object>> persistentApps;
+    //static thread_local std::unordered_set<NoexceptPersistent<Object>> persistentApps;
 
-    UniquePersistent<Object> *persistentApp = new UniquePersistent<Object>;
+    NoexceptPersistent<Object> *persistentApp = new NoexceptPersistent<Object>;
     persistentApp->Reset(args.GetIsolate(), args.This());
 
     //persistentApps.emplace(persistentApp);
@@ -830,7 +832,7 @@ void uWS_App_getDescriptor(const FunctionCallbackInfo<Value> &args) {
 
     //std::cout << "Loop: " << app->getLoop() << std::endl;
 
-    args.GetReturnValue().Set(Number::New(isolate, descriptor));
+    args.GetReturnValue().Set(descriptor);
 }
 
 template <typename APP>
@@ -881,7 +883,7 @@ void uWS_App_missingServerName(const FunctionCallbackInfo<Value> &args) {
     APP *app = (APP *) getInternalPointer(args.This());//->GetAlignedPointerFromInternalField(0);
     Isolate *isolate = args.GetIsolate();
 
-    UniquePersistent<Function> missingPf;
+    NoexceptPersistent<Function> missingPf;
     missingPf.Reset(args.GetIsolate(), Local<Function>::Cast(args[0]));
 
     app->missingServerName([missingPf = std::move(missingPf), isolate](const char *hostname) {
@@ -974,8 +976,6 @@ void uWS_App(const FunctionCallbackInfo<Value> &args) {
                 }
 
 
-                std::cout << "lowerExpiry = " << lowerExpiry << ", upperExpiry = " << upperExpiry << std::endl;
-
                 APP *app = (APP *) getInternalPointer(args.This());//->GetAlignedPointerFromInternalField(0);
 
                 /* Pattern */
@@ -989,7 +989,7 @@ void uWS_App(const FunctionCallbackInfo<Value> &args) {
                 if (checkedCallback.isInvalid(args)) {
                     return;
                 }
-                UniquePersistent<Function> cb = checkedCallback.getFunction();
+                NoexceptPersistent<Function> cb = checkedCallback.getFunction();
 
                 /* This function requires perContextData */
                 PerContextData *perContextData = (PerContextData *) Local<External>::Cast(args.Data())->Value();
@@ -1037,6 +1037,9 @@ void uWS_App(const FunctionCallbackInfo<Value> &args) {
             //uWS_App_get<APP>(&uWS::TemplatedApp<true>::get, args);
 
             uWS_App_get<APP>(static_cast<APP && (APP::*)(std::string, uWS::MoveOnlyFunction<void(uWS::HttpResponse<true> *, uWS::HttpRequest *)> &&)>(&APP::get), args);
+        } else {
+            /* H3App has no cache variant */
+            uWS_App_get<APP>(&APP::get, args);
         }
        
     }, args.Data()));

@@ -61,6 +61,9 @@ jobs:
       - name: Setup Windows
         if: matrix.os == 'windows-latest'
         uses: ilammy/msvc-dev-cmd@v1
+        # The 14.52 STL wants Clang 22, the image has Clang 20
+        with:
+          toolset: "14.44"
 
       - name: Setup NASM for Windows
         if: matrix.os == 'windows-latest'
@@ -134,7 +137,7 @@ jobs:
           find artifacts -name "*.node" -exec cp {} publish-dist/ \;
 
           # 複製 uws.js
-          cp src/uws.js publish-dist/
+          cp src/index.js publish-dist/uws.js
 
           # 複製 ESM wrapper
           cp ESM_wrapper.mjs publish-dist/

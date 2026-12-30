@@ -61,11 +61,23 @@ Local<v8::ArrayBuffer> ArrayBuffer_New(Isolate *isolate, void *data, size_t leng
     return ArrayBuffer::New(isolate, std::shared_ptr<BackingStore>(backingStore.release()));
 }
 
+/* Every byte is overwritten by the memcpy, so skip the zero-fill. Data() avoids the shared_ptr
+ * copy GetBackingStore() makes */
 Local<v8::ArrayBuffer> ArrayBuffer_NewCopy(Isolate *isolate, void *data, size_t length) {
-    Local<ArrayBuffer> ab = ArrayBuffer::New(isolate, length);
-    memcpy(ab->GetBackingStore()->Data(), data, length);
+    Local<ArrayBuffer> ab = ArrayBuffer::New(isolate, length, BackingStoreInitializationMode::kUninitialized);
+    if (length) {
+        memcpy(ab->Data(), data, length);
+    }
     return ab;
 }
+
+/* Diagnostic prototype: UWS_OWNED_MESSAGES=T hands a ws message longer than T bytes to JS as an
+ * owned copy that is never detached. Unset, every message is an external view detached after the
+ * callback, as before. Read once per process */
+static const size_t ownedMessagesThreshold = [] {
+    const char *env = getenv("UWS_OWNED_MESSAGES");
+    return env ? (size_t) strtoull(env, nullptr, 10) : SIZE_MAX;
+}();
 
 /* v8::Global's move constructor is not noexcept, so a lambda capturing one fails
  * MoveOnlyFunction's small-object test and heap-allocates. The underlying move is

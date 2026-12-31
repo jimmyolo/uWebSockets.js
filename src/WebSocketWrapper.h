@@ -352,15 +352,21 @@ static uint32_t uWS_WebSocket_send_fast_buffer(v8::Local<v8::Object> receiver,
 
     char* data = nullptr;
     size_t length = 0;
+    char onHeapView[kOnHeapViewBytes];
 
     if (message->IsArrayBufferView()) {
         auto view = message.As<v8::ArrayBufferView>();
         length = view->ByteLength();
-        data = static_cast<char*>(view->Buffer()->GetBackingStore()->Data()) + view->ByteOffset();
+        if (length <= kOnHeapViewBytes && !view->HasBuffer()) {
+            view->CopyContents(onHeapView, length);
+            data = onHeapView;
+        } else {
+            data = static_cast<char*>(view->Buffer()->Data()) + view->ByteOffset();
+        }
     } else if (message->IsArrayBuffer()) {
         auto ab = message.As<v8::ArrayBuffer>();
         length = ab->ByteLength();
-        data = static_cast<char*>(ab->GetBackingStore()->Data());
+        data = static_cast<char*>(ab->Data());
     } else {
         // Not a buffer type we handle fast
         return 0; 

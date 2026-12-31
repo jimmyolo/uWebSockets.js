@@ -174,6 +174,11 @@ struct Callback {
     }
 };
 
+/* V8 keeps a typed array of at most this many bytes on the JS heap, with no ArrayBuffer behind it.
+ * Buffer() on such a view allocates a backing store and moves the bytes there, on every call, so
+ * the bytes are copied out instead */
+constexpr size_t kOnHeapViewBytes = 64;
+
 template <bool AllowStringView = false>
 class NativeString {
     char *data;
@@ -191,6 +196,8 @@ class NativeString {
     // Only a string uses the pool, binary data never reads it. Null also tells the destructor there
     // is nothing to free
     Pool *pool = nullptr;
+    // Holds an on-heap view's bytes: data points here, so a copy of this object would dangle
+    char onHeapView[kOnHeapViewBytes];
 
     char* alloc(size_t size) {
         // Ensure size is a multiple of 8
@@ -217,6 +224,9 @@ class NativeString {
     }
 
 public:
+    NativeString(const NativeString &) = delete;
+    NativeString &operator=(const NativeString &) = delete;
+
     NativeString(Isolate *isolate, const Local<Value> &value) {
         if (value->IsUndefined()) {
             data = nullptr;
@@ -269,7 +279,12 @@ public:
         } else if (value->IsArrayBufferView()) { /* DataView or TypedArray */
             Local<ArrayBufferView> arrayBufferView = Local<ArrayBufferView>::Cast(value);
             length = arrayBufferView->ByteLength();
-            data = (char *) arrayBufferView->Buffer()->Data() + arrayBufferView->ByteOffset();
+            if (length <= kOnHeapViewBytes && !arrayBufferView->HasBuffer()) {
+                arrayBufferView->CopyContents(onHeapView, length);
+                data = onHeapView;
+            } else {
+                data = (char *) arrayBufferView->Buffer()->Data() + arrayBufferView->ByteOffset();
+            }
         } else if (value->IsArrayBuffer()) {
             Local<ArrayBuffer> arrayBuffer = Local<ArrayBuffer>::Cast(value);
             length = arrayBuffer->ByteLength();

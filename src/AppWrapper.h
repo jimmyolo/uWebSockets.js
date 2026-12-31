@@ -203,7 +203,12 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
         behavior.message = [messagePf = std::move(messagePf), isolate](auto *ws, std::string_view message, uWS::OpCode opCode) {
             HandleScope hs(isolate);
 
-            Local<ArrayBuffer> messageArrayBuffer = ArrayBuffer_New(isolate, (void *) message.data(), message.length());
+            /* message.data() points into the receive buffer, the fragment buffer or the inflation
+             * buffer, all reused after return */
+            bool owned = message.length() > ownedMessagesThreshold;
+            Local<ArrayBuffer> messageArrayBuffer = owned
+                ? ArrayBuffer_NewCopy(isolate, (void *) message.data(), message.length())
+                : ArrayBuffer_New(isolate, (void *) message.data(), message.length());
 
             PerSocketData *perSocketData = (PerSocketData *) ws->getUserData();
             Local<Value> argv[3] = {Local<Object>::New(isolate, perSocketData->socketPf),
@@ -213,7 +218,9 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
             CallJS(isolate, Local<Function>::New(isolate, messagePf), 3, argv);
 
             /* Important: we clear the ArrayBuffer to make sure it is not invalidly used after return */
-            messageArrayBuffer->Detach();
+            if (!owned) {
+                messageArrayBuffer->Detach();
+            }
         };
     }
 
@@ -222,7 +229,12 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
         behavior.dropped = [droppedPf = std::move(droppedPf), isolate](auto *ws, std::string_view message, uWS::OpCode opCode) {
             HandleScope hs(isolate);
 
-            Local<ArrayBuffer> messageArrayBuffer = ArrayBuffer_New(isolate, (void *) message.data(), message.length());
+            /* message.data() points into the receive buffer, the fragment buffer or the inflation
+             * buffer, all reused after return */
+            bool owned = message.length() > ownedMessagesThreshold;
+            Local<ArrayBuffer> messageArrayBuffer = owned
+                ? ArrayBuffer_NewCopy(isolate, (void *) message.data(), message.length())
+                : ArrayBuffer_New(isolate, (void *) message.data(), message.length());
 
             PerSocketData *perSocketData = (PerSocketData *) ws->getUserData();
             Local<Value> argv[3] = {Local<Object>::New(isolate, perSocketData->socketPf),
@@ -232,7 +244,9 @@ void uWS_App_ws(const FunctionCallbackInfo<Value> &args) {
             CallJS(isolate, Local<Function>::New(isolate, droppedPf), 3, argv);
 
             /* Important: we clear the ArrayBuffer to make sure it is not invalidly used after return */
-            messageArrayBuffer->Detach();
+            if (!owned) {
+                messageArrayBuffer->Detach();
+            }
         };
     }
 

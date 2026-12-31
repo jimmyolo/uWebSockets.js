@@ -61,11 +61,23 @@ Local<v8::ArrayBuffer> ArrayBuffer_New(Isolate *isolate, void *data, size_t leng
     return ArrayBuffer::New(isolate, std::shared_ptr<BackingStore>(backingStore.release()));
 }
 
+/* Every byte is overwritten by the memcpy, so skip the zero-fill. Data() avoids the shared_ptr
+ * copy GetBackingStore() makes */
 Local<v8::ArrayBuffer> ArrayBuffer_NewCopy(Isolate *isolate, void *data, size_t length) {
-    Local<ArrayBuffer> ab = ArrayBuffer::New(isolate, length);
-    memcpy(ab->GetBackingStore()->Data(), data, length);
+    Local<ArrayBuffer> ab = ArrayBuffer::New(isolate, length, BackingStoreInitializationMode::kUninitialized);
+    if (length) {
+        memcpy(ab->Data(), data, length);
+    }
     return ab;
 }
+
+/* Diagnostic prototype: UWS_OWNED_MESSAGES=T hands a ws message longer than T bytes to JS as an
+ * owned copy that is never detached. Unset, every message is an external view detached after the
+ * callback, as before. Read once per process */
+static const size_t ownedMessagesThreshold = [] {
+    const char *env = getenv("UWS_OWNED_MESSAGES");
+    return env ? (size_t) strtoull(env, nullptr, 10) : SIZE_MAX;
+}();
 
 /* v8::Global's move constructor is not noexcept, so a lambda capturing one fails
  * MoveOnlyFunction's small-object test and heap-allocates. The underlying move is
@@ -174,6 +186,11 @@ struct Callback {
     }
 };
 
+/* V8 keeps a typed array of at most this many bytes on the JS heap, with no ArrayBuffer behind it.
+ * Buffer() on such a view allocates a backing store and moves the bytes there, on every call, so
+ * the bytes are copied out instead */
+constexpr size_t kOnHeapViewBytes = 64;
+
 template <bool AllowStringView = false>
 class NativeString {
     char *data;
@@ -191,6 +208,8 @@ class NativeString {
     // Only a string uses the pool, binary data never reads it. Null also tells the destructor there
     // is nothing to free
     Pool *pool = nullptr;
+    // Holds an on-heap view's bytes: data points here, so a copy of this object would dangle
+    char onHeapView[kOnHeapViewBytes];
 
     char* alloc(size_t size) {
         // Ensure size is a multiple of 8
@@ -217,6 +236,9 @@ class NativeString {
     }
 
 public:
+    NativeString(const NativeString &) = delete;
+    NativeString &operator=(const NativeString &) = delete;
+
     NativeString(Isolate *isolate, const Local<Value> &value) {
         if (value->IsUndefined()) {
             data = nullptr;
@@ -269,7 +291,12 @@ public:
         } else if (value->IsArrayBufferView()) { /* DataView or TypedArray */
             Local<ArrayBufferView> arrayBufferView = Local<ArrayBufferView>::Cast(value);
             length = arrayBufferView->ByteLength();
-            data = (char *) arrayBufferView->Buffer()->Data() + arrayBufferView->ByteOffset();
+            if (length <= kOnHeapViewBytes && !arrayBufferView->HasBuffer()) {
+                arrayBufferView->CopyContents(onHeapView, length);
+                data = onHeapView;
+            } else {
+                data = (char *) arrayBufferView->Buffer()->Data() + arrayBufferView->ByteOffset();
+            }
         } else if (value->IsArrayBuffer()) {
             Local<ArrayBuffer> arrayBuffer = Local<ArrayBuffer>::Cast(value);
             length = arrayBuffer->ByteLength();

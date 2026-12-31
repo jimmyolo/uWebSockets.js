@@ -272,6 +272,8 @@ export interface HttpRequest {
     getQuery(key: string) : string | undefined;
     /** Loops over all headers. */
     forEach(cb: (key: string, value: string) => void) : void;
+    /** Returns all headers as one flat array, [key0, value0, key1, value1, ...] in the order they arrived. Keys are lowercased. */
+    getHeaders() : string[];
     /** Setting yield to true is to say that this route handler did not handle the route, causing the router to continue looking for a matching route handler, or fail. */
     setYield(_yield: boolean) : HttpRequest;
 }

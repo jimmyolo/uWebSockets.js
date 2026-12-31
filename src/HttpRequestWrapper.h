@@ -58,6 +58,26 @@ struct HttpRequestWrapper {
         }
     }
 
+    /* Takes nothing, returns [key0, value0, key1, value1, ...] in wire order. Same strings as forEach,
+     * built into one array in a single call instead of one JS callback per header */
+    template <int QUIC>
+    static void req_getHeaders(const FunctionCallbackInfo<Value> &args) {
+        Isolate *isolate = args.GetIsolate();
+        auto *req = getHttpRequest<QUIC>(args);
+        if (req) {
+            /* The parser stores at most UWS_HTTP_MAX_HEADERS_COUNT - 2 headers after the request line */
+            Local<Value> elements[2 * UWS_HTTP_MAX_HEADERS_COUNT];
+            size_t length = 0;
+
+            for (auto p : *req) {
+                elements[length++] = String::NewFromUtf8(isolate, p.first.data(), NewStringType::kNormal, p.first.length()).ToLocalChecked();
+                elements[length++] = String::NewFromUtf8(isolate, p.second.data(), NewStringType::kNormal, p.second.length()).ToLocalChecked();
+            }
+
+            args.GetReturnValue().Set(Array::New(isolate, elements, length));
+        }
+    }
+
     /* Takes int or string, returns string (must be in bounds) */
     template <int QUIC>
     static void req_getParameter(const FunctionCallbackInfo<Value> &args) {
@@ -195,6 +215,7 @@ struct HttpRequestWrapper {
             reqTemplateLocal->PrototypeTemplate()->Set(String::NewFromUtf8(isolate, "getCaseSensitiveMethod", NewStringType::kNormal).ToLocalChecked(), FunctionTemplate::New(isolate, req_getCaseSensitiveMethod<QUIC>));
             reqTemplateLocal->PrototypeTemplate()->Set(String::NewFromUtf8(isolate, "getQuery", NewStringType::kNormal).ToLocalChecked(), FunctionTemplate::New(isolate, req_getQuery<QUIC>));
             reqTemplateLocal->PrototypeTemplate()->Set(String::NewFromUtf8(isolate, "forEach", NewStringType::kNormal).ToLocalChecked(), FunctionTemplate::New(isolate, req_forEach<QUIC>));
+            reqTemplateLocal->PrototypeTemplate()->Set(String::NewFromUtf8(isolate, "getHeaders", NewStringType::kNormal).ToLocalChecked(), FunctionTemplate::New(isolate, req_getHeaders<QUIC>));
             reqTemplateLocal->PrototypeTemplate()->Set(String::NewFromUtf8(isolate, "setYield", NewStringType::kNormal).ToLocalChecked(), FunctionTemplate::New(isolate, req_setYield<QUIC>));
         }
 
